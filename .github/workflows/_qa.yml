@@ -45,9 +45,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: pip-${{ runner.os }}-${{ hashFiles(format('{0}/requirements*.txt', inputs.working-directory)) }}
+          key: pip-${{ runner.os }}-qa-${{ hashFiles(format('{0}/requirements-dev.txt', inputs.working-directory)) }}
           restore-keys: |
-            pip-${{ runner.os }}-
+            pip-${{ runner.os }}-qa-
 
       - uses: ./.github/actions/python-deps
         with:
