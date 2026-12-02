@@ -23,6 +23,9 @@ concurrency:
 jobs:
   build:
     uses: ./.github/workflows/_build-and-test.yml
+    permissions:
+      contents: read
+      packages: write
     with:
       working-directory: lab-03
       image-name: catshop
