@@ -62,7 +62,7 @@ jobs:
           path: lab-04
 
   experiment:
-    name: "experiment · ${{ inputs.experiment }}"
+    name: experiment
     needs: deploy
     if: github.event_name == 'workflow_dispatch' && inputs.experiment != 'none'
     runs-on: ubuntu-24.04
