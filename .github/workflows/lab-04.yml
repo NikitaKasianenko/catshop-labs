@@ -32,6 +32,11 @@ on:
         type: choice
         options: [apply, plan]
         default: apply
+      experiment:
+        description: "after deploy: drift = stop one web copy behind Terraform's back, then repair it - state-keys = list what the state holds, names only - destroy = take the whole place down"
+        type: choice
+        options: [none, drift, state-keys, destroy]
+        default: none
 
 permissions:
   contents: read
@@ -55,3 +60,79 @@ jobs:
         with:
           section: config
           path: lab-04
+
+  experiment:
+    name: experiment
+    needs: deploy
+    if: github.event_name == 'workflow_dispatch' && inputs.experiment != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: lab-04/terraform
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+      TF_CLI_ARGS_plan: "-parallelism=4"
+      TF_CLI_ARGS_apply: "-parallelism=4"
+      TF_CLI_ARGS_destroy: "-parallelism=4"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+
+      - name: mint the state credential
+        run: |
+          tok=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=catshop-tfstate" | jq -r .value)
+          echo "::add-mask::$tok"
+          echo "TF_HTTP_USERNAME=oidc" >> "$GITHUB_ENV"
+          echo "TF_HTTP_PASSWORD=$tok" >> "$GITHUB_ENV"
+
+      - run: terraform init -no-color
+
+      - name: drift — stop one web copy behind Terraform's back, then let plan find it
+        if: inputs.experiment == 'drift'
+        run: |
+          url=$(terraform output -raw url)
+          docker ps --format '{{.Names}}  {{.Status}}'
+          docker stop catshop-web-1
+          echo "--- while catshop-web-1 is stopped"
+          for i in $(seq 1 6); do
+            curl -sS -o /dev/null -H 'Connection: close' -w "health %{http_code} in %{time_total}s\n" "$url/health"
+          done
+          for i in $(seq 1 6); do curl -sS -H 'Connection: close' "$url/whoami"; done | sort | uniq -c
+          set +e
+          terraform plan -no-color -detailed-exitcode
+          echo "plan exit code: $?"
+          set -e
+          terraform apply -no-color -auto-approve
+          sleep 3
+          echo "--- after apply"
+          for i in $(seq 1 8); do curl -sS -H 'Connection: close' "$url/whoami"; done | sort | uniq -c
+
+      - name: state-keys — what the state holds, names only
+        if: inputs.experiment == 'state-keys'
+        run: |
+          terraform state pull > /tmp/state.json
+          jq -r '.resources[] | "\(.type).\(.name): \([.instances[].attributes | keys] | flatten | unique | join(" "))"' /tmp/state.json
+          echo "--- attributes Terraform marks sensitive"
+          jq -r '.resources[] | select(.instances[0].sensitive_attributes | length > 0) | "\(.type).\(.name): \([.instances[].sensitive_attributes[][] | .value? // empty] | unique | join(" "))"' /tmp/state.json
+          rm -f /tmp/state.json
+
+      - name: destroy — take the whole place down
+        if: inputs.experiment == 'destroy'
+        run: |
+          terraform destroy -no-color -auto-approve
+          echo "--- what is left in the space"
+          docker ps -a --format '{{.Names}}'
+          docker network ls --filter type=custom --format '{{.Name}}'
+          docker volume ls --format '{{.Name}}'
