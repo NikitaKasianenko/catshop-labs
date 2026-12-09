@@ -1,0 +1,1 @@
+ghcr.io/nikitakasianenko/catshop@sha256:27d1b49922ae2ef44e655f1acf4d0a79e760588b11b26b8586ae2215fdc05bbf
