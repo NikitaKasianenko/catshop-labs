@@ -17,8 +17,8 @@ inputs:
   url:
     description: Base URL that must answer /health after an apply.
     required: true
-  digest:
-    description: Digest that /version must report after an apply; empty skips the check.
+  image:
+    description: Image, by digest, to pull before an apply and to expect in /version after it; empty skips both.
     default: ""
 
 runs:
@@ -54,6 +54,14 @@ runs:
       working-directory: ${{ inputs.root }}
       run: terraform plan -no-color -lock-timeout=5m -parallelism=4 -out=tfplan
 
+    # Terraform stops the old copies before it pulls, so the pull would be downtime.
+    - name: pull the image while the old copies still answer
+      if: inputs.apply == 'true' && inputs.image != ''
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: docker pull -q "$IMAGE"
+
     - name: apply
       if: inputs.apply == 'true'
       shell: bash
@@ -71,8 +79,9 @@ runs:
       shell: bash
       env:
         URL: ${{ inputs.url }}
-        DIGEST: ${{ inputs.digest }}
+        IMAGE: ${{ inputs.image }}
       run: |
+        DIGEST=${IMAGE#*@}
         for _ in $(seq 1 30); do
           if curl -fsS -m 5 "$URL/health" \
             && { [ -z "$DIGEST" ] || { curl -fsS -m 5 "$URL/ready" && curl -fsS -m 5 "$URL/version" | grep -F "$DIGEST"; }; }; then

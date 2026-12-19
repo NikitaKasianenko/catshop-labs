@@ -172,7 +172,7 @@ jobs:
           lock-address: ${{ steps.state.outputs.lock_address }}
           apply: ${{ github.event_name != 'pull_request' }}
           url: https://grizik.tech/${{ github.repository_owner }}/integration
-          digest: ${{ needs.resolve.outputs.digest }}
+          image: ${{ needs.resolve.outputs.image }}
 
   qa:
     needs: [resolve, integration]
@@ -226,7 +226,7 @@ jobs:
           lock-address: ${{ steps.state.outputs.lock_address }}
           apply: "true"
           url: https://grizik.tech/${{ github.repository_owner }}/prod
-          digest: ${{ needs.resolve.outputs.digest }}
+          image: ${{ needs.resolve.outputs.image }}
 
       - name: drop images nothing runs any more
         run: docker image prune -af

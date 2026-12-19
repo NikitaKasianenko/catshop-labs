@@ -1,147 +1,63 @@
-# catshop-labs — your repository for the whole course
+# catshop: from a commit to two running environments
 
-One repository. One folder per lab. Every lab lands here, so by December this repo *is* your
-portfolio: a commit history that shows an application going from a laptop to production.
+A small shop for cats, and the pipeline that tests it, publishes it, deploys it twice and watches
+it. Built lab by lab in the KSE course "CI/CD and Cloud Deployment"; the assignments come from
+[catshop-labs](https://github.com/kse-ci-cd-basics-course/catshop-labs).
 
-A folder appears when its lab is announced. Each one arrives with the application and its fixtures
-already in it — what is **missing** from a lab folder is the work, and that is what you write.
-
-| Folder | What it is | Due |
-|---|---|---|
-| `lab-01/` | containers and the image | **Thu 12 Nov** |
-| `lab-02/` | test, build, publish | **Thu 19 Nov** |
-| `lab-03/` | a pipeline that does not repeat itself | Thu 26 Nov |
-| `lab-04/` | infrastructure as code, and a load balancer | Thu 3 Dec |
-| `lab-05/` | three environments, no secrets in Git | Thu 10 Dec |
-| `lab-06/` | observability | Thu 17 Dec |
-| `lab-07/` | into the cluster | Sun 20 Dec |
-| the final | — announced separately | Sun 20 Dec |
-
-All deadlines 23:59 Kyiv. Later titles may shift as the course goes; the dates will not.
-
-**Lab 2 opens in three parts.** Sections 1 and 2 are live now; section 3 — the published image —
-opens Thu 5 Nov, once the registry has been taught. The check for it exists from the start and is
-simply red until you do the work, like every other check here.
-
-**Labs overlap.** An earlier one is still open when the next appears — that is slack for a bad week,
-not extra work. The content is serial, so putting one off blocks the next.
-
----
-
-## Setting your repository up — once
-
-**1 · Make your own copy.** Click **Use this template → Create a new repository** on
-[catshop-labs](https://github.com/kse-ci-cd-basics-course/catshop-labs). Name it whatever you like.
-Keep it public, or add me as a collaborator if you make it private.
-
-**2 · Send me the URL.** Once, at the start. Every lab after this is a pull request in that same repo.
-
-**3 · Add this repository as `upstream`**, so you can pull each new lab folder when it opens:
-
-```bash
-git remote add upstream https://github.com/kse-ci-cd-basics-course/catshop-labs.git
-git pull upstream main --allow-unrelated-histories    # first time only
-git pull upstream main                                # every lab after that
-```
-
----
-
-## How a lab is passed
-
-**1 · A lab opens at the lecture.** The folder appears, and its `ASSIGNMENT.md` tells you the
-sections, what each one is checked on, and what has to go in the pull request.
-
-**2 · Work on a branch named after the lab.**
-
-```bash
-git switch -c lab-01
-```
-
-**3 · Push. The pipeline grades you.** Every lab has its own workflow, which runs only when that
-lab's folder changes. You get one named check per section:
-
-```
-✓ section · dockerfile          17 checks
-✓ section · hardening           15 checks
-✓ section · compose             18 checks
-– section · wiremock (bonus)    never fails the build
-```
-
-Click any check to see the table: every check that passed, every one that failed, and why. **That
-table is the whole rubric — there is nothing hidden behind it.** Push early and push often; the
-pipeline is how you find out where you stand, and it costs you nothing to run.
-
-**4 · Open a pull request when you are ready** — from your `lab-01` branch into **`main` of your own
-repository**. Not into the course repository; check the base before you click. The template asks you
-for three things, and each is worth marks:
-
-- the **alternatives** you considered, and the price of the one you chose
-- the **measurements** the assignment asked for — build times, image sizes, the error text
-- your **AI-tool disclosure**: which tool, what you asked, how you changed the output
-
-**Keep each answer to one or two lines.** These are read as evidence, not as an essay — the numbers
-and the one-line reason are what earn the marks, and padding does not. A pull request with an empty
-template section is sent back automatically, before anyone reads it.
-
-**5 · Hand it in.** Open a submission issue in
-[catshop-submissions](https://github.com/kse-ci-cd-basics-course/catshop-submissions/issues/new/choose)
-with the pull request URL. **Opening that issue is what submits the lab, and its timestamp is your
-submission time** — I do not watch your repository, so a pull request nobody told me about is not a
-submission.
-
-**6 · I review the diff**, not a grade in a spreadsheet. Reply to the comments. One resubmission is
-allowed within a week of the review.
-
-**7 · Merge it.** The folder is then frozen. A later lab never edits an earlier lab's folder, which
-is why its checks keep passing for the rest of the course.
-
----
-
-## How it is marked
-
-| | Decided by |
+| | |
 |---|---|
-| **Correctness** | the required sections are green |
-| **Engineering quality and reasoning** | the pull request: alternatives, price, readable configuration, no secrets where they do not belong |
-| **Automation and reproducibility** | it works from code, on a clean machine, not from steps you performed by hand |
+| integration | <https://grizik.tech/NikitaKasianenko/integration/ready> |
+| prod | <https://grizik.tech/NikitaKasianenko/prod/ready> |
+| metrics | <https://grizik.tech/obs/vmui/>, `{student="NikitaKasianenko"}` |
 
-Half the mark is the automated checks. A **red required section** costs correctness marks; a **bonus
-section** runs with `continue-on-error`, so it can only ever add.
+The server removes a space nobody has touched for 48 hours. If the links are dead, run the pipeline
+again: *Actions → lab 5 → Run workflow*.
 
-Two things score zero regardless of how green the checks are:
+## What happens to a commit
 
-- **a committed `.env`** — the checks read your git *history*, not just your working tree. A secret
-  that was ever committed is a leaked secret. Remove it and rotate the value.
-- **configuration you cannot explain.** Copying from documentation, a blog post or a classmate is
-  fine and is part of the real job — *when you name the source in the pull request and can explain
-  every line*. Submitting configuration whose behaviour you cannot explain is not.
-
-After the deadline, the maximum for that lab is 80% of its points.
-
----
-
-## Where to look things up
-
-**[catshop-examples](https://github.com/kse-ci-cd-basics-course/catshop-examples)** has the same
-application built one step at a time: a Dockerfile, then the build cache measured across eight
-scenarios, then multi-stage, then Compose, then Postgres, then a stubbed partner API, then closed
-networks. Each step has its own README with the commands and the expected output.
-
-**Read it, run it, diff the steps against each other.** The folder layout differs from yours and the
-measurements come from a different machine, but every mechanism you need is demonstrated there with
-its output shown.
-
-```bash
-diff -ru -x README.md -x .env 2-compose-postgres-no-volume 3-compose-postgres-volume
+```text
+build ─> resolve ─> edge ─> integration ─> qa ─> (a human approves) ─> prod
 ```
 
-That diff is persistence, entire: one mount and one `volumes:` key.
+[`lab-05.yml`](.github/workflows/lab-05.yml) builds one image and turns its tag into a digest.
+Everything after that is handed the digest. Terraform applies the front door, then integration; a
+test suite runs against integration's public URL; prod waits for an approval and gets the same
+bytes. Each apply is followed by a second plan that must be empty. A pull request builds and plans,
+and applies nothing.
 
----
+**Roll back:** run the same workflow with `digest` set to an earlier `sha256:…`. Nothing is built.
 
-## Before you push
+## What runs
 
-```bash
-cp lab-01/.env.example lab-01/.env     # never commit .env
-git check-ignore lab-01/.env           # must print the path. If it prints nothing, stop
+```text
+Caddy ─> edge nginx ─┬─> /integration/ ─> proxy ─> app-0, app-1 ─> its own postgres
+   (the one port)    └─> /prod/        ─> proxy ─> app-0, app-1 ─> its own postgres
 ```
+
+Three Terraform roots, three states, so destroying one environment cannot take the other or the
+front door with it: [`edge`](lab-05/edge), [`envs/integration`](lab-05/envs/integration),
+[`envs/prod`](lab-05/envs/prod). Both environments call the same
+[`modules/stack`](lab-05/modules/stack).
+
+State is on the course server, locked. No credential is stored for the server or the state: each
+job trades a GitHub OIDC token for a one-hour certificate.
+
+## To run it in a fork
+
+Two GitHub Environments, `integration` and `prod`, each with its own values of the secrets
+`DB_PASSWORD` and `APP_SECRET` and the variable `CAT_GREETING`. Give `prod` a required reviewer and
+restrict it to `main`. The server only admits people on the course roster.
+
+## The folders
+
+| | |
+|---|---|
+| [`lab-01`](lab-01) | an image and a Compose stack that keeps its data |
+| [`lab-02`](lab-02) | unit tests, a build, an image on GHCR |
+| [`lab-03`](lab-03) | reusable workflows, caches, QA against a digest |
+| [`lab-04`](lab-04) | a first stack in Terraform; its space now belongs to lab 5 |
+| [`lab-05`](lab-05) | **what runs today**: the application, the Terraform and the QA suite |
+| [`lab-06`](lab-06) | what the metrics say, an alert, and a metrics platform for a laptop |
+
+Labs 1 to 4 are kept as they were reviewed. Do not run *lab 4* while lab 5 is deployed: they want
+the same port.
