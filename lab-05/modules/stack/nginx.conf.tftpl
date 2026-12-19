@@ -12,6 +12,17 @@ server {
     proxy_connect_timeout 1s;
     proxy_next_upstream error timeout http_502 http_503;
 
+    # A scrape target is a process. Through the balancer, two copies' counters
+    # would read as one counter that keeps going backwards.
+%{ for index, name in copies ~}
+    location = /metrics/${index} {
+        proxy_pass http://${name}:8080/metrics;
+    }
+%{ endfor ~}
+    location /metrics {
+        return 404;
+    }
+
     location / {
         proxy_pass http://app;
         proxy_set_header Host $host;

@@ -11,6 +11,18 @@ server {
     }
 %{ for name in environments ~}
 
+    # Caddy sets X-Forwarded-For on everything from the internet; the scraper
+    # comes over loopback without it, and nobody outside can remove it.
+    location ~ ^/${name}/metrics(/|$) {
+        if ($http_x_forwarded_for != "") {
+            return 403;
+        }
+        set $upstream http://catshop-${name}-proxy;
+        rewrite ^/${name}/(.*)$ /$1 break;
+        proxy_pass $upstream;
+        proxy_connect_timeout 2s;
+    }
+
     location /${name}/ {
         set $upstream http://catshop-${name}-proxy;
         # proxy_pass with a variable does not strip the prefix by itself.

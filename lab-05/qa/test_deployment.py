@@ -39,3 +39,14 @@ def test_visits_are_counted_in_one_database():
 def test_the_prefix_is_stripped_and_unknown_paths_are_404():
     assert get("/health").text.strip() == "ok"
     assert get("/no-such-route").status_code == 404
+
+
+def test_metrics_are_refused_to_the_internet():
+    for path in ("/metrics", "/metrics/0", "/metrics/1", "//metrics/0", "/%6detrics/0"):
+        assert get(path).status_code == 403, path
+
+
+def test_the_request_id_comes_back():
+    r = requests.get(f"{BASE}/cats", headers={"X-Request-ID": "qa-1"}, timeout=10)
+    assert r.headers["X-Request-ID"] == "qa-1"
+    assert len(get("/cats").headers["X-Request-ID"]) == 32
