@@ -29,6 +29,11 @@ runs:
         terraform_version: "1.9.8"
         terraform_wrapper: false
 
+    - uses: actions/cache@v4
+      with:
+        path: ~/.terraform.d/plugin-cache
+        key: terraform-${{ runner.os }}-${{ hashFiles(format('{0}/.terraform.lock.hcl', inputs.root)) }}
+
     - name: init and validate
       shell: bash
       working-directory: ${{ inputs.root }}
@@ -36,6 +41,8 @@ runs:
         ADDRESS: ${{ inputs.address }}
         LOCK: ${{ inputs.lock-address }}
       run: |
+        export TF_PLUGIN_CACHE_DIR="$HOME/.terraform.d/plugin-cache"
+        mkdir -p "$TF_PLUGIN_CACHE_DIR"
         terraform init -no-color -reconfigure \
           -backend-config="address=$ADDRESS" \
           -backend-config="lock_address=$LOCK" \
