@@ -1,0 +1,13 @@
+groups:
+  - name: catshop
+    rules:
+      - alert: CatshopServesErrors
+        # sum by (env): each copy counts only its own requests.
+        expr: |
+          sum by (env) (rate(app_errors_total[5m]))
+            / sum by (env) (rate(app_requests_total[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $labels.env }}: {{ $value | humanizePercentage }} of requests fail"
