@@ -1,0 +1,232 @@
+name: lab 5
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "lab-05/**"
+      - "!lab-05/**.md"
+      - ".github/workflows/lab-05.yml"
+      - ".github/actions/terraform-root/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "deploy this sha256:… instead of building (a rollback); empty = build"
+        type: string
+        default: ""
+      clear_space:
+        description: "remove every container in my space first (once, when lab 4 still holds the port)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Deployments share one port and three states, whatever branch they come from.
+# Never cancelled: a run killed in the middle of an apply can leave a state locked.
+concurrency:
+  group: lab-05-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.name.outputs.tag }}
+      image: ${{ steps.name.outputs.image }}
+    steps:
+      - id: name
+        env:
+          OWNER: ${{ github.repository_owner }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          {
+            echo "image=$REGISTRY/${OWNER,,}/catshop"
+            echo "tag=lab-05-$SHA"
+            echo "sha=$SHA"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: inputs.digest == ''
+
+      - uses: docker/setup-buildx-action@v3
+        if: inputs.digest == ''
+
+      - uses: docker/login-action@v3
+        if: inputs.digest == ''
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        if: inputs.digest == ''
+        with:
+          context: lab-05/app
+          push: true
+          tags: ${{ steps.name.outputs.image }}:${{ steps.name.outputs.tag }}
+          build-args: GIT_SHA=${{ steps.name.outputs.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.name.outputs.sha }}
+          cache-from: type=gha,scope=catshop-lab-05
+          cache-to: type=gha,mode=max,scope=catshop-lab-05
+
+  # The one place a digest is decided. Everything after this gets it handed over.
+  resolve:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+      image: ${{ needs.build.outputs.image }}@${{ steps.digest.outputs.digest }}
+    steps:
+      - id: digest
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
+          TAG: ${{ needs.build.outputs.tag }}
+          REQUESTED: ${{ inputs.digest }}
+        run: |
+          ref="$IMAGE:$TAG"
+          [ -z "$REQUESTED" ] || ref="$IMAGE@$REQUESTED"
+          digest=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::$ref resolved to '$digest'"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$ref is \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+  edge:
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with: { signer: https://grizik.tech }
+
+      - name: clear the space
+        if: inputs.clear_space
+        run: |
+          docker ps -a --format '{{.Names}}'
+          docker ps -aq | xargs -r docker rm -f
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-edge
+
+      - uses: ./.github/actions/terraform-root
+        with:
+          root: lab-05/edge
+          address: ${{ steps.state.outputs.address }}
+          lock-address: ${{ steps.state.outputs.lock_address }}
+          apply: ${{ github.event_name != 'pull_request' }}
+          url: https://grizik.tech/${{ github.repository_owner }}
+
+  integration:
+    needs: [resolve, edge]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: integration
+      url: https://grizik.tech/${{ github.repository_owner }}/integration/ready
+    env: &stack
+      TF_VAR_image: ${{ needs.resolve.outputs.image }}
+      TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+      TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+      TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with: { signer: https://grizik.tech }
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-integration
+
+      - uses: ./.github/actions/terraform-root
+        with:
+          root: lab-05/envs/integration
+          address: ${{ steps.state.outputs.address }}
+          lock-address: ${{ steps.state.outputs.lock_address }}
+          apply: ${{ github.event_name != 'pull_request' }}
+          url: https://grizik.tech/${{ github.repository_owner }}/integration
+          digest: ${{ needs.resolve.outputs.digest }}
+
+  qa:
+    needs: [resolve, integration]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      QA_BASE_URL: https://grizik.tech/${{ github.repository_owner }}/integration
+      QA_ENV: integration
+      QA_DIGEST: ${{ needs.resolve.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: lab-05/qa/requirements.txt
+      - run: pip install -r lab-05/qa/requirements.txt
+      - run: python -m pytest lab-05/qa -q -rA
+
+  # Not on pull requests: the protection rule would stop a plan as well as an apply.
+  prod:
+    needs: [resolve, integration, qa]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: prod
+      url: https://grizik.tech/${{ github.repository_owner }}/prod/ready
+    env: *stack
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with: { signer: https://grizik.tech }
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-prod
+
+      - uses: ./.github/actions/terraform-root
+        with:
+          root: lab-05/envs/prod
+          address: ${{ steps.state.outputs.address }}
+          lock-address: ${{ steps.state.outputs.lock_address }}
+          apply: "true"
+          url: https://grizik.tech/${{ github.repository_owner }}/prod
+          digest: ${{ needs.resolve.outputs.digest }}
+
+      - name: drop images nothing runs any more
+        run: docker image prune -af
