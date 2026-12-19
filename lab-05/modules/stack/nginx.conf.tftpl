@@ -1,0 +1,20 @@
+upstream app {
+    # Shared between nginx workers, so one failed try benches a copy for all of them.
+    zone app 64k;
+%{ for name in copies ~}
+    server ${name}:8080 max_fails=1 fail_timeout=10s;
+%{ endfor ~}
+}
+
+server {
+    listen 80;
+
+    proxy_connect_timeout 1s;
+    proxy_next_upstream error timeout http_502 http_503;
+
+    location / {
+        proxy_pass http://app;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
