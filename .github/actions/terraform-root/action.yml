@@ -1,0 +1,77 @@
+name: Terraform root
+description: Init, validate and plan one root; apply it, prove the second plan is empty and the URL answers.
+
+inputs:
+  root:
+    description: Directory of the Terraform root.
+    required: true
+  address:
+    description: State address, from catshop-state.
+    required: true
+  lock-address:
+    description: Lock address, from catshop-state.
+    required: true
+  apply:
+    description: "'true' applies; anything else only plans."
+    required: true
+  url:
+    description: Base URL that must answer /health after an apply.
+    required: true
+  digest:
+    description: Digest that /version must report after an apply; empty skips the check.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: "1.9.8"
+        terraform_wrapper: false
+
+    - name: init and validate
+      shell: bash
+      working-directory: ${{ inputs.root }}
+      env:
+        ADDRESS: ${{ inputs.address }}
+        LOCK: ${{ inputs.lock-address }}
+      run: |
+        terraform init -no-color -reconfigure \
+          -backend-config="address=$ADDRESS" \
+          -backend-config="lock_address=$LOCK" \
+          -backend-config="unlock_address=$LOCK"
+        terraform validate -no-color
+
+    - name: plan
+      shell: bash
+      working-directory: ${{ inputs.root }}
+      run: terraform plan -no-color -lock-timeout=5m -parallelism=4 -out=tfplan
+
+    - name: apply
+      if: inputs.apply == 'true'
+      shell: bash
+      working-directory: ${{ inputs.root }}
+      run: terraform apply -no-color -lock-timeout=5m -parallelism=4 tfplan
+
+    - name: a second plan is empty
+      if: inputs.apply == 'true'
+      shell: bash
+      working-directory: ${{ inputs.root }}
+      run: terraform plan -no-color -lock-timeout=5m -parallelism=4 -detailed-exitcode
+
+    - name: it answers
+      if: inputs.apply == 'true'
+      shell: bash
+      env:
+        URL: ${{ inputs.url }}
+        DIGEST: ${{ inputs.digest }}
+      run: |
+        for _ in $(seq 1 30); do
+          if curl -fsS -m 5 "$URL/health" \
+            && { [ -z "$DIGEST" ] || { curl -fsS -m 5 "$URL/ready" && curl -fsS -m 5 "$URL/version" | grep -F "$DIGEST"; }; }; then
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "::error::$URL did not answer as expected within a minute"
+        exit 1
