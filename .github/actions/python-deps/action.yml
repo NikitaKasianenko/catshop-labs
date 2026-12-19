@@ -1,0 +1,37 @@
+name: python-deps
+description: Set up Python and install the listed requirement files, in the job that calls it.
+
+inputs:
+  python-version:
+    description: Python version for actions/setup-python.
+    required: false
+    default: "3.12"
+  working-directory:
+    description: Folder the requirement files are relative to.
+    required: true
+  requirements:
+    description: Space-separated requirement files to install.
+    required: true
+
+outputs:
+  python-path:
+    description: The interpreter that got the packages.
+    value: ${{ steps.python.outputs.python-path }}
+
+runs:
+  using: composite
+  steps:
+    - id: python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: pip install ${{ inputs.requirements }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        REQUIREMENTS: ${{ inputs.requirements }}
+      run: |
+        args=()
+        for f in $REQUIREMENTS; do args+=(-r "$f"); done
+        python -m pip install --disable-pip-version-check "${args[@]}"
