@@ -1,0 +1,90 @@
+name: qa
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: The image to test, by digest — <name>@sha256:...
+        type: string
+        required: true
+      working-directory:
+        description: The lab folder that holds qa/ and partner/.
+        type: string
+        required: true
+      python-version:
+        type: string
+        default: "3.12"
+
+jobs:
+  suite:
+    name: suite (${{ matrix.profile }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [no-partner, partner]
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      QA_IMAGE: ${{ inputs.image }}
+      QA_BASE_URL: http://localhost:8080
+      QA_PROFILE: ${{ matrix.profile }}
+      COMPOSE_FILE: qa/compose.qa.yaml
+      COMPOSE_PROFILES: ${{ matrix.profile == 'partner' && 'partner' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse anything that is not a digest
+        run: |
+          case "$QA_IMAGE" in
+            *@sha256:*) echo "testing $QA_IMAGE" ;;
+            *) echo "::error::QA is handed a digest, got '$QA_IMAGE'"; exit 1 ;;
+          esac
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-qa-${{ hashFiles(format('{0}/requirements-dev.txt', inputs.working-directory)) }}
+          restore-keys: |
+            pip-${{ runner.os }}-qa-
+
+      - uses: ./.github/actions/python-deps
+        with:
+          python-version: ${{ inputs.python-version }}
+          working-directory: ${{ inputs.working-directory }}
+          requirements: requirements-dev.txt
+
+      - name: Pull the published image
+        run: docker pull "$QA_IMAGE"
+
+      - name: Stand the stack up
+        run: docker compose up -d --wait --wait-timeout 120
+
+      - name: Wait for the partner stub
+        if: matrix.profile == 'partner'
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS "$QA_BASE_URL/price/MK-II" && exit 0
+            sleep 1
+          done
+          exit 1
+
+      - name: Run the suite
+        run: python -m pytest qa -q -rA --junitxml=qa-report.xml
+
+      - name: Stack logs
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear the stack down
+        if: always()
+        run: docker compose down -v
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-report-${{ matrix.profile }}
+          path: ${{ inputs.working-directory }}/qa-report.xml
+          if-no-files-found: ignore
