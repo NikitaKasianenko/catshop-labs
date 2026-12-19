@@ -1,0 +1,28 @@
+# The upstream is a variable, so it is looked up per request: a literal name is
+# resolved once at startup, and nginx would not start before the environments exist.
+resolver 127.0.0.11 valid=5s ipv6=off;
+
+server {
+    listen 80;
+
+    location = /health {
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+%{ for name in environments ~}
+
+    location /${name}/ {
+        set $upstream http://catshop-${name}-proxy;
+        # proxy_pass with a variable does not strip the prefix by itself.
+        rewrite ^/${name}/(.*)$ /$1 break;
+        proxy_pass $upstream;
+        proxy_connect_timeout 2s;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+%{ endfor ~}
+
+    location / {
+        return 404;
+    }
+}
